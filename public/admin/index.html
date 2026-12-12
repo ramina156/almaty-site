@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Админ-панель</title>
+<style>
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#eef2f4;color:#0f2a3a}
+main{max-width:720px;margin:auto;padding:20px}
+h1{font-size:22px}h2{font-size:18px;margin:30px 0 4px;border-bottom:2px solid #d6283a;padding-bottom:4px}
+label{display:block;font-size:13px;color:#567;margin:14px 0 4px}
+input,textarea,button{font:inherit;width:100%;padding:11px;border:1px solid #b8c6ce;border-radius:8px;background:#fff;color:inherit}
+button{background:#0f2a3a;color:#fff;border:0;cursor:pointer;font-weight:600}
+img{max-width:100%;max-height:170px;border-radius:8px;display:block;margin:6px 0;background:#cdd}
+.bar{position:sticky;bottom:0;background:#eef2f4;padding:12px 0}
+#msg{min-height:1.5em;font-weight:600}.err{color:#b3261e}.ok{color:#1b7a3d}
+</style></head><body><main>
+<h1>🍎 Админ-панель сайта</h1>
+<div id="login"><label for="pw">Пароль</label><input id="pw" type="password" autocomplete="current-password"><p></p><button id="go">Войти</button></div>
+<div id="app" hidden><div id="fields"></div><div class="bar"><button id="save">Сохранить изменения</button></div></div>
+<p id="msg"></p></main>
+<script>
+const $=id=>document.getElementById(id);let pw=sessionStorage.pw||"";const def={};
+const say=(t,c)=>{$("msg").textContent=t;$("msg").className=c||""};
+const api=(p,o={})=>fetch("/api/"+p,{...o,headers:{"x-admin-password":pw,...(o.headers||{})}});
+async function enter(){
+  const r=await api("login",{method:"POST"});
+  if(!r.ok){say("Неверный пароль","err");sessionStorage.removeItem("pw");return}
+  sessionStorage.pw=pw;$("login").hidden=true;$("app").hidden=false;say("");load();
+}
+$("go").onclick=()=>{pw=$("pw").value;enter()};
+$("pw").onkeydown=e=>{if(e.key==="Enter")$("go").click()};
+if(pw)enter();
+async function shrink(file){
+  const b=await createImageBitmap(file),s=Math.min(1,1400/Math.max(b.width,b.height));
+  const c=document.createElement("canvas");c.width=Math.round(b.width*s);c.height=Math.round(b.height*s);
+  c.getContext("2d").drawImage(b,0,0,c.width,c.height);
+  return new Promise(r=>c.toBlob(r,"image/jpeg",.85));
+}
+async function load(){
+  const [html,saved]=await Promise.all([fetch("/").then(r=>r.text()),fetch("/api/content").then(r=>r.json())]);
+  const doc=new DOMParser().parseFromString(html,"text/html"),box=$("fields");
+  box.innerHTML="";let last=null;
+  doc.querySelectorAll("[data-key],[data-img]").forEach(el=>{
+    const isImg=el.hasAttribute("data-img"),k=el.dataset.img||el.dataset.key;
+    const sec=el.closest("[data-title]")?.dataset.title||"";
+    if(sec!==last){const h=document.createElement("h2");h.textContent=sec;box.append(h);last=sec}
+    def[k]=isImg?el.getAttribute("src"):el.textContent.trim();
+    const val=saved[k]??def[k];
+    const l=document.createElement("label");l.textContent=(isImg?"Фото: ":"Текст: ")+k;box.append(l);
+    if(!isImg){
+      const t=document.createElement("textarea");t.dataset.k=k;t.value=val;t.rows=Math.min(7,Math.ceil(val.length/55)||1);box.append(t);return;
+    }
+    const inp=document.createElement("input");inp.type="hidden";inp.dataset.k=k;inp.value=val;
+    const pre=document.createElement("img");pre.src=val;pre.alt="";
+    const f=document.createElement("input");f.type="file";f.accept="image/*";
+    f.onchange=async()=>{
+      if(!f.files[0])return;say("Загружаю фото…");
+      try{
+        const r=await api("img",{method:"POST",headers:{"content-type":"image/jpeg"},body:await shrink(f.files[0])});
+        const d=await r.json();if(!r.ok)return say(d.error||"Ошибка загрузки","err");
+        inp.value=d.url;pre.src=d.url;say("Фото загружено. Нажми «Сохранить изменения».","ok");
+      }catch(e){say("Не удалось обработать файл","err")}
+    };
+    box.append(pre,f,inp);
+  });
+}
+$("save").onclick=async()=>{
+  const c={};
+  document.querySelectorAll("[data-k]").forEach(e=>{if(e.value!==def[e.dataset.k])c[e.dataset.k]=e.value});
+  const r=await api("content",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(c)});
+  r.ok?say("Сохранено. Сайт обновлён.","ok"):say("Ошибка сохранения","err");
+};
+</script></body></html>
