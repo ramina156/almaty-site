@@ -1,0 +1,7 @@
+{
+  "name": "almaty-site",
+  "main": "worker.js",
+  "compatibility_date": "2025-06-01",
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "kv_namespaces": [{ "binding": "KV", "id": "9beecf4a39d540b2bcfc82b104855c41" }]
+}
